@@ -17,6 +17,11 @@ unnamed). New project = copy `./projects/_template/`, then fill `constants.md` f
    `previz/guides/` as untextured guides only, then through `lira-image`. Never enable
    the add-on's Poly Haven / Sketchfab / Hyper3D / Hunyuan / Tripo / Meshy asset
    sources (assets come only from `lira-image`), and never turn its telemetry on.
+   **`blender-by-parts` / `blender-to-web`** (user-level skills) may build a 3D previz
+   model of a prop or set (e.g. the pocket computer, the backyard) under
+   `previz/blender/`; its renders are guides like any other previz. Any rented-GPU job,
+   image-credit generation or other paid step they propose needs the cost shown and the
+   user's `"go"` first, exactly like the Higgsfield gate. Never publish a page from them.
 3. **Shot Breakdown Card** — ID `<scene><letter>` (e.g. `50B`), four groups:
    - Material: location + INT/EXT + asset · time of day · everyone in frame (tags + state)
      · props · action (1–3 sentences) · lines verbatim · seconds · complexity.
