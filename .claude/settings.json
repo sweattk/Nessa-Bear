@@ -11,7 +11,7 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell|mcp__.*start_process|mcp__.*interact_with_process",
+        "matcher": "Bash|PowerShell|mcp__.*start_process|mcp__.*interact_with_process|mcp__.*[Hh]iggsfield.*",
         "hooks": [
           {
             "type": "command",

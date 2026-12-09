@@ -13,6 +13,13 @@ the Higgsfield execution gate. Reads `command` (shells, start_process) or `input
 2. Shell writes into projects/*/shots|assets/*.txt are DENIED so every prompt file
    goes through Write/Edit and therefore through validate_studio.py.
 Read-only CLI calls (auth, --help, --version, list/status/get) pass untouched.
+
+3. Higgsfield MCP connector tools (tool name contains "higgsfield"): read-only tools
+   (balance, models_*, list_*, get_*, show_*, *status*, workspace_select) pass. Any
+   other tool spends: one of its text arguments must be identical (whitespace-normalised)
+   to a saved prompt file. A shots file needs Auditor = PASS for that version, then ASK;
+   an assets file -> ASK; a call with no text prompt (e.g. an upload) -> ASK; a prompt
+   that matches no saved file -> DENY.
 """
 import glob
 import json
@@ -65,10 +72,77 @@ def log_has_pass(root, project, shot_id, version):
     return False, "no shot_log.md row for %s v%s" % (shot_id, version)
 
 
+MCP_READ_ONLY_RE = re.compile(
+    r"^(?:balance|models?_\w+|list_\w+|get_\w+|show_\w+|\w*status\w*|workspace_select|whoami)$", re.I)
+
+
+def strings_in(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from strings_in(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from strings_in(v)
+
+
+def squash(text):
+    return " ".join(text.split())
+
+
+def match_prompt_file(root, texts):
+    """(kind, project, shot_id, version) of the saved prompt file whose text equals one
+    of `texts` ('shot' or 'asset'), or None."""
+    wanted = {squash(t) for t in texts if len(t.strip()) >= 20}
+    if not wanted:
+        return None
+    for path in glob.glob(os.path.join(root, "projects", "*", "shots", "*.txt")) + \
+            glob.glob(os.path.join(root, "projects", "*", "assets", "*.txt")):
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                body = squash(fh.read())
+        except OSError:
+            continue
+        if body and body in wanted:
+            rel = os.path.relpath(path, root).replace("\\", "/")
+            m = SHOT_FILE_RE.search(rel)
+            if m:
+                return ("shot",) + m.groups()
+            return ("asset", rel, "", "")
+    return None
+
+
+def gate_mcp(tool, ti, root):
+    short = tool.rsplit("__", 1)[-1]
+    if MCP_READ_ONLY_RE.match(short):
+        return 0
+    texts = [s for s in strings_in(ti) if len(s.strip()) >= 20 and not s.strip().startswith(("http", "/", "data:"))]
+    if not texts:
+        return emit("ask", "Higgsfield call '%s' may spend credits. Confirm before it runs." % short)
+    hit = match_prompt_file(root, texts)
+    if hit is None:
+        return emit("deny", "Higgsfield gate: the prompt in '%s' does not match any saved "
+                            "projects/<p>/shots/*.txt or assets/*.txt file. Save it with Write/Edit, "
+                            "audit it, log it, then send the file's exact text." % short)
+    kind, project, shot_id, version = hit
+    if kind == "shot":
+        ok, why = log_has_pass(root, project, shot_id, version)
+        if not ok:
+            return emit("deny", "Higgsfield gate: %s. Run shot-auditor, log Auditor=PASS for this exact "
+                                "version, then retry." % why)
+        return emit("ask", "Confirm Higgsfield credit spend for shot %s v%s." % (shot_id, version))
+    return emit("ask", "Confirm Higgsfield credit spend for asset prompt %s." % project)
+
+
 def main():
     raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     data = json.loads(raw) if raw.strip() else {}
     ti = data.get("tool_input", {}) or {}
+    tool = data.get("tool_name", "") or ""
+    if tool.startswith("mcp__") and "higgsfield" in tool.lower():
+        root = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()
+        return gate_mcp(tool, ti, root)
     # Bash / PowerShell / DC start_process send `command`; DC interact_with_process sends `input`.
     cmd = "\n".join(str(ti[k]) for k in ("command", "input") if ti.get(k))
     root = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()

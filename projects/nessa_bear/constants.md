@@ -60,4 +60,6 @@ The 10% accent is always a real object with a light source in frame — never gr
 - Video: aspect TODO (earlier renders exist in 16:9 and 9:16) · clip length [4–15 s] ·
   refs ≤9 images / ≤3 videos / ≤3 audio
 - Images: sheets 16:9 · plates TODO · props 1:1
-- Higgsfield model IDs (from `higgsfield --help`): video TODO · image TODO
+- Higgsfield model IDs (from the Higgsfield MCP `models_list`, 2026-12-08): video
+  `seedance_2_5` (Seedance 2.5, Higgsfield's default; 4–30 s, up to 30 image refs) ·
+  image TODO
