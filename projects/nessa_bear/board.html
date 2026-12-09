@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Studio Board</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0d0e11; --panel:#15171c; --card:#1a1d23; --line:#272b34; --text:#e7e9ee; --dim:#8a92a2;
+          --ok:#3fb27f; --bad:#e05d5d; --warn:#e0a84a; --info:#5b9cf0; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position:sticky; top:0; z-index:5; display:flex; gap:12px; align-items:center; flex-wrap:wrap;
+           padding:12px 20px; background:#0d0e11ee; border-bottom:1px solid var(--line); backdrop-filter:blur(6px); }
+  header h1 { font-size:16px; margin:0 12px 0 0; } .meta { color:var(--dim); }
+  input, select, button { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:5px; padding:6px 9px; font:inherit; }
+  button { cursor:pointer; } button:hover { border-color:var(--dim); }
+  main { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:20px; padding:20px; }
+  #shots { display:grid; grid-template-columns:repeat(auto-fill, minmax(440px, 1fr)); gap:16px; align-content:start; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:hidden; display:flex; flex-direction:column; }
+  .card-h { display:flex; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid var(--line); }
+  .card-h .id { font-size:18px; font-weight:700; letter-spacing:.02em; }
+  .pill { font-size:11px; padding:2px 7px; border-radius:99px; border:1px solid var(--line); color:var(--dim); white-space:nowrap; }
+  .v-APPROVED { color:var(--ok); border-color:var(--ok); } .v-PENDING { color:var(--info); border-color:var(--info); }
+  [class*="v-FAIL"] { color:var(--bad); border-color:var(--bad); }
+  .a-PASS { color:var(--ok); border-color:var(--ok); } .a-FIXES { color:var(--warn); border-color:var(--warn); }
+  .media { background:#000; aspect-ratio:16/9; display:flex; align-items:center; justify-content:center; color:var(--dim); }
+  .media video { width:100%; height:100%; object-fit:contain; background:#000; }
+  .vtabs { display:flex; gap:4px; flex-wrap:wrap; padding:8px 12px 0; }
+  .vtabs button { padding:2px 8px; font-size:12px; } .vtabs button.on { background:var(--text); color:#111; }
+  .body { padding:10px 12px; display:grid; gap:8px; }
+  .change { color:var(--dim); } .change b { color:var(--text); font-weight:600; }
+  details summary { cursor:pointer; color:var(--dim); }
+  pre { white-space:pre-wrap; word-break:break-word; background:#0f1115; border:1px solid var(--line); border-radius:6px;
+        padding:10px; max-height:320px; overflow:auto; font:12px/1.5 ui-monospace, Consolas, monospace; margin:6px 0 0; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--dim); font-weight:500; }
+  aside { display:grid; gap:16px; align-content:start; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  .panel h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:0 0 10px; }
+  .gallery { display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; }
+  .gallery figure { margin:0; } .gallery img { width:100%; border-radius:5px; border:1px solid var(--line); background:#000; cursor:zoom-in; display:block; }
+  .gallery figcaption { font-size:11px; color:var(--dim); word-break:break-all; margin-top:3px; }
+  .tag { font:12px ui-monospace, Consolas, monospace; }
+  .empty { color:var(--dim); padding:40px; text-align:center; border:1px dashed var(--line); border-radius:8px; }
+  #lightbox { position:fixed; inset:0; background:#000d; display:none; align-items:center; justify-content:center; z-index:20; cursor:zoom-out; }
+  #lightbox img { max-width:94vw; max-height:94vh; }
+  @media (max-width: 1000px) { main { grid-template-columns:1fr; } #shots { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Studio Board</h1>
+  <span class="meta" id="meta"></span>
+  <input id="q" placeholder="Filter shot ID / change…" size="22">
+  <select id="fv"><option value="">All verdicts</option><option>APPROVED</option><option>PENDING</option>
+    <option>FAIL-prompt</option><option>FAIL-asset</option><option>FAIL-shot</option></select>
+  <button id="live" title="Chrome/Edge: read this project folder directly">Live-load project folder</button>
+</header>
+<main>
+  <section id="shots"></section>
+  <aside>
+    <div class="panel"><h2>Asset registry</h2><div id="tags"></div></div>
+    <div class="panel"><h2>Asset sheets (assets/)</h2><div class="gallery" id="gallery"></div></div>
+  </aside>
+</main>
+<div id="lightbox"><img alt=""></div>
+
+<!-- BOARD DATA: rewritten by `python3 .claude/scripts/refresh_board.py projects/<name>` -->
+<script id="board-data" type="application/json">
+{"project": "_template", "generated": "", "log": [], "prompts": {}, "renders": [], "images": [], "tags": []}
+</script>
+
+<script>
+"use strict";
+let DATA = JSON.parse(document.getElementById('board-data').textContent);
+let URLS = {};                                   // path -> object URL (live-load mode)
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const src = p => URLS[p] || p;
+const vnum = v => parseInt(String(v).replace(/\D/g, ''), 10) || 0;
+
+function renderFor(row) {
+  const r = (row.render || '').replace(/`/g, '').trim();
+  if (r && r !== '—' && r !== '-') return r.includes('/') ? r : 'renders/' + r;
+  const base = `${row.shot}_v${vnum(row.version)}.`;
+  return DATA.renders.find(p => p.split('/').pop().startsWith(base)) || '';
+}
+
+function draw() {
+  $('#title').textContent = `Studio Board — ${DATA.project}`;
+  $('#meta').textContent = `${DATA.log.length} versions · ${DATA.renders.length} renders · ${DATA.images.length} sheets` +
+                           (DATA.generated ? ` · refreshed ${DATA.generated}` : '');
+  const q = $('#q').value.toLowerCase(), fv = $('#fv').value;
+  const byShot = {};
+  for (const row of DATA.log) (byShot[row.shot] ||= []).push(row);
+  const ids = Object.keys(byShot).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const box = $('#shots'); box.innerHTML = '';
+  let shown = 0;
+  for (const id of ids) {
+    const rows = byShot[id].sort((a, b) => vnum(a.version) - vnum(b.version));
+    const latest = rows[rows.length - 1];
+    if (fv && latest.verdict !== fv) continue;
+    if (q && !(id.toLowerCase().includes(q) || rows.some(r => (r.change || '').toLowerCase().includes(q)))) continue;
+    shown++; box.appendChild(card(id, rows));
+  }
+  if (!shown) box.innerHTML = `<div class="empty">No shots yet. Log a version in <b>shot_log.md</b>, then run<br><code>python3 .claude/scripts/refresh_board.py projects/${esc(DATA.project)}</code><br>or use “Live-load project folder”.</div>`;
+
+  $('#tags').innerHTML = DATA.tags.length
+    ? `<table><tr><th>Tag</th><th>State</th><th>Status</th></tr>${DATA.tags.map(t =>
+        `<tr><td class="tag">${esc(t.tag)}</td><td>${esc(t.state)}</td><td>${esc(t.status)}</td></tr>`).join('')}</table>`
+    : '<div class="meta">No registered tags.</div>';
+  $('#gallery').innerHTML = DATA.images.length
+    ? DATA.images.map(p => `<figure><img loading="lazy" src="${esc(src(p))}" alt=""><figcaption>${esc(p.split('/').pop())}</figcaption></figure>`).join('')
+    : '<div class="meta">No images in assets/.</div>';
+}
+
+function card(id, rows) {
+  const el = document.createElement('article'); el.className = 'card';
+  let cur = rows[rows.length - 1];
+  const paint = () => {
+    const key = `${cur.shot}_v${vnum(cur.version)}`, vid = renderFor(cur), prompt = DATA.prompts[key];
+    el.innerHTML = `
+      <div class="card-h"><span class="id">${esc(id)}</span>
+        <span class="pill">v${vnum(cur.version)}</span><span class="pill">${esc(cur.mode)}</span>
+        <span class="pill a-${esc(cur.auditor)}">auditor ${esc(cur.auditor || '—')}</span>
+        <span class="pill v-${esc(cur.verdict)}" style="margin-left:auto">${esc(cur.verdict || '—')}</span></div>
+      <div class="media">${vid ? `<video controls preload="metadata" src="${esc(src(vid))}"></video>` : 'no render for this version'}</div>
+      <div class="vtabs">${rows.map(r => `<button data-v="${esc(r.version)}" class="${r === cur ? 'on' : ''}">v${vnum(r.version)}</button>`).join('')}</div>
+      <div class="body">
+        <div class="change"><b>Change:</b> ${esc(cur.change || '—')}</div>
+        <details><summary>Prompt · shots/${esc(key)}.txt</summary><pre>${esc(prompt ?? 'File not found.')}</pre></details>
+        <details><summary>Version log (${rows.length})</summary><table>
+          <tr><th>Ver</th><th>Change</th><th>Auditor</th><th>Verdict</th></tr>
+          ${rows.map(r => `<tr><td>v${vnum(r.version)}</td><td>${esc(r.change)}</td><td>${esc(r.auditor)}</td><td>${esc(r.verdict)}</td></tr>`).join('')}
+        </table></details>
+      </div>`;
+    el.querySelectorAll('.vtabs button').forEach(b => b.onclick = () => { cur = rows.find(r => r.version === b.dataset.v); paint(); });
+  };
+  paint(); return el;
+}
+
+// ---------- markdown parsing (live-load mode; mirrors refresh_board.py) ----------
+function mdTable(text, firstHeader) {
+  const out = []; let header = null;
+  for (const line of text.split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t.startsWith('|')) { if (header) break; continue; }
+    const cells = t.replace(/^\||\|$/g, '').split('|').map(c => c.trim().replace(/^`|`$/g, ''));
+    if (!header) { if (cells[0].toLowerCase() === firstHeader) header = cells.map(c => c.toLowerCase()); continue; }
+    if (/^[\s|:-]+$/.test(t)) continue;
+    out.push(Object.fromEntries(header.map((h, i) => [h, cells[i] ?? ''])));
+  }
+  return out;
+}
+function parseLog(text) {
+  return mdTable(text, 'shot id').map(r => ({ shot: r['shot id'], version: r['version'], mode: r['mode'],
+    change: r['single-line change'], auditor: r['auditor'], render: r['render file'], verdict: r['verdict'] }));
+}
+function parseTags(text) {
+  const active = text.split(/^##\s*Retired/im)[0]; const out = []; let section = '';
+  for (const line of active.split(/\r?\n/)) {
+    if (line.startsWith('## ')) section = line.slice(3).trim();
+    const m = line.match(/^\|\s*`?(@(?:char|loc|prop)_[A-Za-z0-9_\-]+)`?\s*\|([^|]*)\|/);
+    if (m) { const cells = line.split('|').map(c => c.trim()); out.push({ tag: m[1], section, state: m[2].trim(), status: cells[cells.length - 2] || '' }); }
+  }
+  return out;
+}
+$('#live').onclick = async () => {
+  if (!('showDirectoryPicker' in window)) { alert('Use Chrome/Edge, or run refresh_board.py.'); return; }
+  try {
+    const dir = await showDirectoryPicker({ id: 'studio-project' });
+    const readText = async (h, name) => { try { return await (await (await h.getFileHandle(name)).getFile()).text(); } catch { return ''; } };
+    const list = async (name, rx) => { const out = []; try { const d = await dir.getDirectoryHandle(name);
+      for await (const [n, h] of d.entries()) if (h.kind === 'file' && rx.test(n)) out.push([`${name}/${n}`, h]); } catch {} return out; };
+    URLS = {};
+    const prompts = {};
+    for (const [p, h] of await list('shots', /\.txt$/i)) prompts[p.split('/').pop().replace(/\.txt$/i, '')] = await (await h.getFile()).text();
+    const renders = await list('renders', /\.(mp4|webm|mov|m4v)$/i), images = await list('assets', /\.(png|jpe?g|webp)$/i);
+    for (const [p, h] of [...renders, ...images]) URLS[p] = URL.createObjectURL(await h.getFile());
+    DATA = { project: dir.name, generated: 'live ' + new Date().toLocaleString(),
+      log: parseLog(await readText(dir, 'shot_log.md')), prompts,
+      renders: renders.map(r => r[0]).sort(), images: images.map(r => r[0]).sort(), tags: parseTags(await readText(dir, 'assets.md')) };
+    draw();
+  } catch (e) { if (e.name !== 'AbortError') alert('Live load failed: ' + e.message); }
+};
+
+$('#q').oninput = draw; $('#fv').onchange = draw;
+document.addEventListener('click', e => {
+  const lb = $('#lightbox');
+  if (e.target.matches('.gallery img')) { lb.querySelector('img').src = e.target.src; lb.style.display = 'flex'; }
+  else if (e.target.closest('#lightbox')) lb.style.display = 'none';
+});
+draw();
+</script>
+</body>
+</html>

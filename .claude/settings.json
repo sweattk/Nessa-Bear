@@ -1,0 +1,24 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|mcp__.*write_file|mcp__.*edit_block|mcp__.*move_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/validate_studio.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell|mcp__.*start_process|mcp__.*interact_with_process",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/gate_higgsfield.py\""
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Previz</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0e0f12; --panel:#16181d; --line:#262a33; --text:#e6e8ec; --dim:#8b93a3; --accent:#e0a84a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; display:flex; height:100vh; overflow:hidden; }
+  #stage { flex:1; display:flex; align-items:center; justify-content:center; padding:16px; min-width:0; }
+  #frame { position:relative; outline:1px solid var(--line); background:#000; }
+  #frame canvas { display:block; }
+  #hud { position:absolute; left:8px; top:8px; font:12px ui-monospace, Consolas, monospace; color:var(--accent); background:#0009; padding:4px 8px; border-radius:4px; pointer-events:none; white-space:pre; }
+  aside { width:300px; background:var(--panel); border-left:1px solid var(--line); padding:14px; overflow:auto; }
+  h1 { font-size:15px; margin:0 0 2px; } .sub { color:var(--dim); margin-bottom:12px; }
+  h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:16px 0 6px; }
+  .fovs { display:grid; grid-template-columns:repeat(5,1fr); gap:4px; }
+  button { background:#20242c; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:6px 0; cursor:pointer; font:inherit; }
+  button:hover { border-color:var(--dim); } button.on { background:var(--accent); color:#111; border-color:var(--accent); font-weight:600; }
+  label { display:grid; grid-template-columns:78px 1fr 40px; align-items:center; gap:6px; margin:3px 0; color:var(--dim); }
+  label span:last-child { text-align:right; color:var(--text); font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; } select { width:100%; background:#20242c; color:var(--text); border:1px solid var(--line); padding:4px; }
+  .check { display:flex; gap:6px; grid-template-columns:none; color:var(--text); }
+  #export { width:100%; margin-top:8px; padding:10px; background:var(--accent); color:#111; font-weight:700; }
+  #status { color:var(--dim); margin-top:6px; min-height:1.4em; word-break:break-all; }
+  .note { color:var(--dim); font-size:11px; margin-top:12px; }
+</style>
+<!-- SCENE CONFIG: the ONLY part the threejs-previz skill edits. Units = metres, Y up. -->
+<script id="scene-config" type="application/json">
+{
+  "shot_id": "1A",
+  "aspect": "16:9",
+  "fov": 47,
+  "camera": { "position": [0, 1.6, 6], "target": [0, 1.2, 0] },
+  "axis_line": [[-6, -1], [6, -1]],
+  "key": { "azimuth": 300, "elevation": 35, "intensity": 2.5, "color": "#ffd9a0" },
+  "rim": { "azimuth": 150, "elevation": 25, "intensity": 0.8, "color": "#9fc4ff" },
+  "floor": { "size": 20, "color": "#3a3d44" },
+  "proxies": [
+    { "label": "LAMP", "kind": "landmark", "position": [-2, -1.5], "size": [0.4, 1.8, 0.4], "color": "#6d7280" },
+    { "label": "DOOR", "kind": "landmark", "position": [3, -3], "size": [1.0, 2.1, 0.15], "color": "#5b6b5b" },
+    { "label": "CHARACTER A", "kind": "char", "position": [-1.4, -1], "height": 1.85, "facing": 90, "color": "#c9774a" },
+    { "label": "CHARACTER B", "kind": "char", "position": [1.0, -1.2], "height": 1.75, "facing": 270, "color": "#4a8cc9" }
+  ]
+}
+</script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage"><div id="frame"><div id="hud"></div></div></div>
+<aside>
+  <h1 id="title">Previz</h1>
+  <div class="sub">Geometry guide only — not an asset.</div>
+
+  <h2>Diagonal FOV</h2>
+  <div class="fovs" id="fovs"></div>
+
+  <h2>Frame</h2>
+  <select id="aspect"><option>16:9</option><option>21:9</option><option>9:16</option><option>4:3</option></select>
+
+  <h2>Key light</h2>
+  <label>Azimuth<input type="range" id="kAz" min="0" max="359"><span></span></label>
+  <label>Elevation<input type="range" id="kEl" min="1" max="89"><span></span></label>
+  <label>Intensity<input type="range" id="kIn" min="0" max="6" step="0.1"><span></span></label>
+
+  <h2>Rim light</h2>
+  <label>Azimuth<input type="range" id="rAz" min="0" max="359"><span></span></label>
+  <label>Elevation<input type="range" id="rEl" min="1" max="89"><span></span></label>
+  <label>Intensity<input type="range" id="rIn" min="0" max="6" step="0.1"><span></span></label>
+
+  <h2>Overlays</h2>
+  <label class="check"><input type="checkbox" id="showLabels" checked> Labels &amp; facing arrows</label>
+  <label class="check"><input type="checkbox" id="showAxis" checked> 180° axis line</label>
+  <label class="check"><input type="checkbox" id="exportOverlays"> Include overlays in export</label>
+
+  <button id="export">Export Frame PNG</button>
+  <div id="status"></div>
+  <div class="note">Chrome/Edge: choose <b>previz/guides/</b> once when asked. Other browsers download the file — move it to <b>previz/guides/</b>. Never save guides into <b>assets/</b>.</div>
+</aside>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const CFG = JSON.parse(document.getElementById('scene-config').textContent);
+const LADDER = [180, 135, 107, 84, 63, 47, 29, 18, 12, 8];
+const RECTILINEAR_CAP = 170;
+const ASPECTS = { '16:9': 16/9, '21:9': 21/9, '9:16': 9/16, '4:3': 4/3 };
+const deg = d => d * Math.PI / 180;
+
+document.title = `Previz ${CFG.shot_id}`;
+document.getElementById('title').textContent = `Previz — shot ${CFG.shot_id}`;
+
+// ---------- renderer / scene ----------
+const frame = document.getElementById('frame');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+frame.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#1b1d22');
+scene.add(new THREE.HemisphereLight('#bcc4d0', '#202020', 0.25));
+
+const camera = new THREE.PerspectiveCamera(50, 16/9, 0.05, 500);
+camera.position.fromArray(CFG.camera.position);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.fromArray(CFG.camera.target);
+controls.enableDamping = true;
+
+const floorSize = (CFG.floor && CFG.floor.size) || 20;
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(floorSize, floorSize),
+  new THREE.MeshStandardMaterial({ color: (CFG.floor && CFG.floor.color) || '#3a3d44', roughness: 1 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const grid = new THREE.GridHelper(floorSize, floorSize, '#555a66', '#2c3038');
+grid.position.y = 0.002; scene.add(grid);
+
+// ---------- lights ----------
+function makeLight(c) {
+  const l = new THREE.DirectionalLight(c.color, c.intensity);
+  l.castShadow = true; l.shadow.mapSize.set(2048, 2048);
+  const s = floorSize / 2; Object.assign(l.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 0.5, far: 80 });
+  l.target.position.set(0, 0, 0); scene.add(l, l.target); return l;
+}
+const lights = { key: makeLight(CFG.key), rim: makeLight(CFG.rim) };
+function placeLight(l, az, el) {
+  const r = 25;
+  l.position.set(r * Math.cos(deg(el)) * Math.sin(deg(az)), r * Math.sin(deg(el)), r * Math.cos(deg(el)) * Math.cos(deg(az)));
+}
+
+// ---------- proxies + overlays ----------
+const overlays = new THREE.Group(); scene.add(overlays);
+function labelSprite(text, color) {
+  const c = document.createElement('canvas'); const ctx = c.getContext('2d');
+  ctx.font = 'bold 44px system-ui, sans-serif';
+  c.width = Math.ceil(ctx.measureText(text).width) + 32; c.height = 64;
+  ctx.font = 'bold 44px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = color; ctx.textBaseline = 'middle'; ctx.fillText(text, 16, 34);
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }));
+  spr.scale.set(c.width / c.height * 0.3, 0.3, 1); spr.renderOrder = 10; return spr;
+}
+for (const p of CFG.proxies || []) {
+  const [x, z] = p.position; const mat = new THREE.MeshStandardMaterial({ color: p.color || '#888', roughness: 0.85 });
+  let mesh, top;
+  if (p.kind === 'char') {
+    const h = p.height || 1.75, r = 0.22;
+    mesh = new THREE.Mesh(new THREE.CapsuleGeometry(r, h - 2 * r, 6, 16), mat);
+    mesh.position.set(x, h / 2, z); top = h;
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.14), mat);
+    nose.position.set(0, h / 2 - 0.12, r); mesh.add(nose);           // shows head direction
+    mesh.rotation.y = deg(p.facing || 0);
+    const dir = new THREE.Vector3(Math.sin(deg(p.facing || 0)), 0, Math.cos(deg(p.facing || 0)));
+    overlays.add(new THREE.ArrowHelper(dir, new THREE.Vector3(x, 0.05, z), 1.2, p.color || '#ccc', 0.25, 0.15));
+  } else {
+    const [w, h, d] = p.size || [1, 1, 1];
+    mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.set(x, h / 2, z); top = h;
+    if (p.facing) mesh.rotation.y = deg(p.facing);
+  }
+  mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
+  const spr = labelSprite(p.label, p.kind === 'char' ? '#ffcf7a' : '#cfd6e2');
+  spr.position.set(x, top + 0.3, z); overlays.add(spr);
+}
+const axisGroup = new THREE.Group(); scene.add(axisGroup);
+if (CFG.axis_line) {
+  const pts = CFG.axis_line.map(([x, z]) => new THREE.Vector3(x, 0.02, z));
+  axisGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#ff3b3b' })));
+  const mid = pts[0].clone().add(pts[1]).multiplyScalar(0.5);
+  const s = labelSprite('180° LINE', '#ff6b6b'); s.position.copy(mid).setY(0.3); axisGroup.add(s);
+}
+
+// ---------- FOV (diagonal -> vertical) ----------
+let aspectKey = ASPECTS[CFG.aspect] ? CFG.aspect : '16:9';
+let fovDiag = LADDER.includes(CFG.fov) ? CFG.fov : 47;
+function applyFov() {
+  const a = ASPECTS[aspectKey];
+  const d = Math.min(fovDiag, RECTILINEAR_CAP);
+  const vHalf = Math.atan(Math.tan(deg(d) / 2) / Math.sqrt(a * a + 1));
+  camera.fov = 2 * vHalf * 180 / Math.PI;
+  camera.aspect = a; camera.updateProjectionMatrix();
+  document.querySelectorAll('#fovs button').forEach(b => b.classList.toggle('on', +b.dataset.fov === fovDiag));
+}
+const fovBox = document.getElementById('fovs');
+for (const f of LADDER) {
+  const b = document.createElement('button'); b.dataset.fov = f;
+  b.textContent = (f > RECTILINEAR_CAP ? '≈' : '') + f + '°';
+  b.title = f > RECTILINEAR_CAP ? 'Approximated at 170° — a rectilinear camera cannot reach 180°' : '';
+  b.onclick = () => { fovDiag = f; applyFov(); }; fovBox.appendChild(b);
+}
+
+// ---------- layout ----------
+function resize() {
+  const stage = document.getElementById('stage');
+  const a = ASPECTS[aspectKey];
+  let w = stage.clientWidth - 32, h = w / a;
+  if (h > stage.clientHeight - 32) { h = stage.clientHeight - 32; w = h * a; }
+  renderer.setSize(Math.floor(w), Math.floor(h)); applyFov();
+}
+const aspectSel = document.getElementById('aspect');
+aspectSel.value = aspectKey; aspectSel.onchange = () => { aspectKey = aspectSel.value; resize(); };
+addEventListener('resize', resize);
+
+// ---------- light sliders ----------
+function bindLight(prefix, l, c) {
+  const ids = { Az: 'azimuth', El: 'elevation', In: 'intensity' };
+  for (const [suf, key] of Object.entries(ids)) {
+    const el = document.getElementById(prefix + suf); el.value = c[key];
+    const out = el.nextElementSibling;
+    const upd = () => { c[key] = +el.value; out.textContent = el.value; placeLight(l, c.azimuth, c.elevation); l.intensity = c.intensity; };
+    el.oninput = upd; upd();
+  }
+}
+bindLight('k', lights.key, CFG.key); bindLight('r', lights.rim, CFG.rim);
+
+const showLabels = document.getElementById('showLabels'), showAxis = document.getElementById('showAxis');
+const syncOverlays = () => { overlays.visible = showLabels.checked; axisGroup.visible = showAxis.checked; };
+showLabels.onchange = showAxis.onchange = syncOverlays;
+
+// ---------- HUD ----------
+const hud = document.getElementById('hud');
+function updateHud() {
+  const dist = camera.position.distanceTo(controls.target);
+  hud.textContent = `${fovDiag > RECTILINEAR_CAP ? '≈' : ''}${fovDiag}° diag · ${aspectKey}\ncam height ${camera.position.y.toFixed(2)} m · dist to target ${dist.toFixed(2)} m`;
+}
+
+// ---------- export ----------
+const status = document.getElementById('status');
+let dirHandle = null, counter = 1;
+async function exists(name) { try { await dirHandle.getFileHandle(name); return true; } catch { return false; } }
+document.getElementById('export').onclick = async () => {
+  const keep = document.getElementById('exportOverlays').checked;
+  const prev = [overlays.visible, axisGroup.visible];
+  if (!keep) { overlays.visible = false; axisGroup.visible = false; }
+  renderer.render(scene, camera);
+  const blob = await new Promise(r => renderer.domElement.toBlob(r, 'image/png'));
+  [overlays.visible, axisGroup.visible] = prev;
+  const nameFor = n => `${CFG.shot_id}_${fovDiag}deg_${String(n).padStart(2, '0')}.png`;
+  try {
+    if ('showDirectoryPicker' in window) {
+      if (!dirHandle) dirHandle = await showDirectoryPicker({ id: 'previz-guides', mode: 'readwrite' });
+      if (dirHandle.name === 'assets') { dirHandle = null; status.textContent = 'Refused: pick previz/guides/, never assets/.'; return; }
+      while (await exists(nameFor(counter))) counter++;
+      const fh = await dirHandle.getFileHandle(nameFor(counter), { create: true });
+      const w = await fh.createWritable(); await w.write(blob); await w.close();
+      status.textContent = `Saved ${dirHandle.name}/${nameFor(counter)}`; counter++;
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nameFor(counter++); a.click();
+      status.textContent = `Downloaded ${a.download} — move it into previz/guides/.`;
+    }
+  } catch (e) { status.textContent = 'Export cancelled: ' + e.message; }
+};
+
+// ---------- loop ----------
+resize(); syncOverlays();
+renderer.setAnimationLoop(() => { controls.update(); updateHud(); renderer.render(scene, camera); });
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# Machine-local Claude Code settings
+.claude/settings.local.json
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Rendered video output (large binaries)
+projects/*/renders/*.mp4
