@@ -12,6 +12,11 @@ unnamed). New project = copy `./projects/_template/`, then fill `constants.md` f
 2. **`threejs-previz`** (optional) — 3D blocking / FOV / light tests. Exported PNGs in
    `previz/guides/` are untextured geometry guides ONLY: they MUST go through
    `lira-image` to become registered `@loc_` plates before entering any video prompt.
+   **Blender MCP** (`blender` server in `.mcp.json`, Blender 5.2) is the alternative
+   previz tool for the same job and follows the same rule: renders go to
+   `previz/guides/` as untextured guides only, then through `lira-image`. Never enable
+   the add-on's Poly Haven / Sketchfab / Hyper3D / Hunyuan / Tripo / Meshy asset
+   sources (assets come only from `lira-image`), and never turn its telemetry on.
 3. **Shot Breakdown Card** — ID `<scene><letter>` (e.g. `50B`), four groups:
    - Material: location + INT/EXT + asset · time of day · everyone in frame (tags + state)
      · props · action (1–3 sentences) · lines verbatim · seconds · complexity.
@@ -37,7 +42,7 @@ unnamed). New project = copy `./projects/_template/`, then fill `constants.md` f
 | Task | Route |
 |---|---|
 | Sheet, plate, prop, still edit, texture pass, reverse-angle still | skill `lira-image` |
-| 3D blocking, lens/light test, guide still | skill `threejs-previz` |
+| 3D blocking, lens/light test, guide still | skill `threejs-previz`, or the `blender` MCP when the user asks for Blender |
 | Video prompt, acting, dialogue, lip-sync, stunt ref, continuation, patch | skill `cinedance-video` |
 | Tags / states / landmarks / prior verdicts for a shot | agent `asset-scout` (read-only) |
 | Pre-render QA of a draft video prompt | agent `shot-auditor` (read-only) |
